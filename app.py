@@ -1,63 +1,42 @@
-import os
-import base64
-from flask import Flask, render_template, request, jsonify, redirect, url_for
-from flask_socketio import SocketIO, emit
-from io import BytesIO
-from PIL import Image
-import time
+"""Local quiz demonstration. No biometric verification or webcam upload."""
+from flask import Flask, jsonify, render_template, request
 
-app = Flask(__name__)
-socketio = SocketIO(app)
+QUESTIONS = {
+    "q1": ("Virat Kohli", "David Warner", "AB de Villiers", "Chris Gayle"),
+    "q2": ("Australia", "India", "England", "New Zealand"),
+    "q3": ("AB de Villiers", "Corey Anderson", "Virat Kohli", "Shahid Afridi"),
+    "q4": ("Shane Warne", "Muttiah Muralitharan", "James Anderson", "Anil Kumble"),
+    "q5": ("Chris Gayle", "Rohit Sharma", "MS Dhoni", "AB de Villiers"),
+}
 
-UPLOAD_FOLDER = 'uploads'
-if not os.path.exists(UPLOAD_FOLDER):
-    os.makedirs(UPLOAD_FOLDER)
+def create_app():
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
-def save_image(image, user_id):
-    filename = os.path.join(UPLOAD_FOLDER, f'captured_image_{user_id}_{int(time.time())}.png')
-    image.save(filename)
+    @app.get("/")
+    def index():
+        return render_template("index.html")
 
-@app.route('/')
-def index():
-    return render_template('index.html')
+    @app.get("/exam")
+    def exam():
+        return render_template("exam.html")
 
-@app.route('/verify_student', methods=['POST'])
-def verify_student():
-    data = request.get_json()
-    image_data = data['image']
-    user_id = data.get('user_id', 'unknown_user')
+    @app.post("/submit_exam")
+    def submit_exam():
+        answers = request.get_json(silent=True)
+        if not isinstance(answers, dict) or set(answers) != set(QUESTIONS):
+            return jsonify(error="Answer all five questions."), 400
+        if any(answer not in QUESTIONS[key] for key, answer in answers.items()):
+            return jsonify(error="Choose valid answer options."), 400
+        return jsonify(status="success"), 200
 
-    image_data = image_data.split(',')[1]
-    image_bytes = base64.b64decode(image_data)
-    image = Image.open(BytesIO(image_bytes))
+    @app.get("/submission_success")
+    def submission_success():
+        return render_template("submission_success.html")
 
-    save_image(image, user_id)
+    return app
 
-    if is_verified(image):
-        return jsonify({'verified': True})
-    else:
-        return jsonify({'verified': False})
+app = create_app()
 
-@app.route('/exam')
-def exam():
-    return render_template('exam.html')
-
-@socketio.on('tabViolation')
-def handle_tab_violation(message):
-    print(f"Tab violation detected: {message}")
-    emit('warning', 'Please don\'t switch tabs!', broadcast=True)
-
-@app.route('/submit_exam', methods=['POST'])
-def submit_exam():
-    answers = request.json
-    return jsonify({'status': 'success'}), 200
-
-@app.route('/submission_success')
-def submission_success():
-    return render_template('submission_success.html')
-
-def is_verified(image):
-    return True
-
-if __name__ == '__main__':
-    socketio.run(app, host='0.0.0.0', port=5000)
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=5000)
